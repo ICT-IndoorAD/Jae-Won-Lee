@@ -2,6 +2,38 @@
 
 `air_log.csv` 센서 로그로 실내 환경의 **현재 상태 · 과거 이력 · 추이**를 분석하고, 현재 위치의 **외부 날씨**와 비교하는 로컬 웹 대시보드입니다.
 
+ICT Safety PBL 2팀 「실내 이상 징후 감지 및 관리 시스템」의 탐지 엔진과 대시보드 산출물입니다.
+
+> 상세 설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 사용법은 [docs/USAGE.md](docs/USAGE.md), 계획 대비 산출물 현황은 [docs/DELIVERABLES.md](docs/DELIVERABLES.md)를 보십시오.
+>
+> 도형은 Mermaid로 작성되어 있습니다. VSCode 미리보기에서는 [Markdown Preview Mermaid Support](https://marketplace.visualstudio.com/items?itemName=bierner.markdown-mermaid) 확장이 필요합니다.
+
+## 한눈에 보기
+
+```mermaid
+flowchart LR
+  S["센서 로그<br/>air_log.csv"] --> A["탐지 엔진<br/>analysis.py"]
+  A --> SE["센서 이상<br/>고장 · 값 고정 · 공백"]
+  A --> EN["환경 이상<br/>기준 이탈 · 급변"]
+  SE & EN --> API["API 서버<br/>server.py"]
+  API --> W["대시보드<br/>web/"]
+  OM["외부 날씨<br/>Open-Meteo"] --> W
+  W --> R["환기 권고"]
+```
+
+## 산출물 구성
+
+| 산출물 | 파일 | 변경 등급 (DMF) |
+|---|---|---|
+| 기준 계획서 v0.3 | `docs/ICT Safety PBL_…_팀장(이재원).docx` | 불변 코어 |
+| 센서 데이터 | `air_log.csv` | 제한 |
+| 탐지 엔진 · API | [analysis.py](analysis.py), [server.py](server.py) | 제한 |
+| 대시보드 | [web/](web/) | 가변 |
+| 문서 | [docs/](docs/) | 가변 |
+| 산출물 매니페스트 | [dmf/](dmf/), [tools/dmf_manifest.py](tools/dmf_manifest.py) | 제한 / 가변 |
+
+산출물은 [DMF](https://github.com/leecursion/DMF) 방식으로 해시 고정됩니다: `python3 tools/dmf_manifest.py verify`
+
 ## 실행
 
 ```bash

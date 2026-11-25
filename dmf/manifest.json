@@ -1,0 +1,236 @@
+{
+  "document": {
+    "document_id": "indoor-ad",
+    "iri": "urn:indoor-ad:doc:indoor-ad",
+    "metadata": {
+      "dc:title": "실내 이상 징후 감지 및 관리 시스템 — 산출물 패키지",
+      "dc:creator": "ICT Safety PBL 2팀",
+      "dc:language": "ko",
+      "dc:type": "SoftwareProject",
+      "dcterms:accessRights": "INTERNAL"
+    }
+  },
+  "versions": [
+    {
+      "document_id": "indoor-ad",
+      "version_no": 1,
+      "parent_version_hash": null,
+      "committed_at": "2026-11-18T00:00:00Z",
+      "ticket_id": "IAD-1",
+      "risk_floor": 1,
+      "metadata": {
+        "dc:title": "실내 이상 징후 감지 및 관리 시스템 — 산출물 패키지",
+        "dc:creator": "ICT Safety PBL 2팀",
+        "dc:language": "ko",
+        "dc:type": "SoftwareProject",
+        "dcterms:accessRights": "INTERNAL"
+      },
+      "manifest_root": "4025053e9f81e20f742cf8b8d04948ce46b56f3c3f2a6951161aedf557b1cd4a",
+      "restrict_seal": "ecbef3bec73ec71a2b3461804607d1811520ba2040e05a832e8da77c59622829",
+      "version_hash": "7a997735655dabcdd02d16ed685a8cf0ca3de008b2a0814b08cf128eb22e1bab",
+      "modules": [
+        {
+          "t": "dmf.module/v1",
+          "module_id": "core.plan",
+          "kind": "plan",
+          "mutability": "IMMUTABLE_CORE",
+          "ordinal": 0,
+          "content_sha256": "e70145572224831a1a4cce1b69f4ebe97903e96dae4f9e52484388908dd1fa3e",
+          "depends_on": [],
+          "path": "docs/ICT Safety PBL_실내이상징후감지_2팀_팀장(이재원).docx",
+          "bytes": 229012
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "data.air_log",
+          "kind": "dataset",
+          "mutability": "RESTRICTED",
+          "ordinal": 1,
+          "content_sha256": "56a51478a92b331f56340d8e29e033e7762ded6dd4c34035d84b77eb8b86973f",
+          "depends_on": [],
+          "path": "air_log.csv",
+          "bytes": 5968008
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "code.analysis",
+          "kind": "code",
+          "mutability": "RESTRICTED",
+          "ordinal": 2,
+          "content_sha256": "2f51aaacb427dfbad530553a8b0928f88ad5d66241cdf76f2c6839b1f59f2046",
+          "depends_on": [
+            "data.air_log"
+          ],
+          "path": "analysis.py",
+          "bytes": 21972
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "code.server",
+          "kind": "code",
+          "mutability": "RESTRICTED",
+          "ordinal": 3,
+          "content_sha256": "c7f9d2bdbd43d78228131192aad45889cc4269a6ca1b86cd5e75edab399a464f",
+          "depends_on": [
+            "code.analysis"
+          ],
+          "path": "server.py",
+          "bytes": 4616
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "dmf.modules",
+          "kind": "policy",
+          "mutability": "RESTRICTED",
+          "ordinal": 4,
+          "content_sha256": "7b3a33914b52f1a79d0213b3438b9cada7dbf558b082046a9b437b83b99ba023",
+          "depends_on": [],
+          "path": "dmf/modules.json",
+          "bytes": 2639
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "web.index",
+          "kind": "ui",
+          "mutability": "MUTABLE",
+          "ordinal": 5,
+          "content_sha256": "596ce3a884f955b6a3bca3f44e93b42cb52a401e4db88b9c691ca9d6ab004454",
+          "depends_on": [
+            "web.app",
+            "web.style"
+          ],
+          "path": "web/index.html",
+          "bytes": 6588
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "web.app",
+          "kind": "ui",
+          "mutability": "MUTABLE",
+          "ordinal": 6,
+          "content_sha256": "40a5a2a1f9cda005e88e34d73a88766a43face3ba58395ac16a7ca181a748c04",
+          "depends_on": [
+            "code.server"
+          ],
+          "path": "web/app.js",
+          "bytes": 46660
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "web.style",
+          "kind": "ui",
+          "mutability": "MUTABLE",
+          "ordinal": 7,
+          "content_sha256": "96dbe703f99b77df207df139750f5cf49af47aea1abe475682d104ee3a1edcd9",
+          "depends_on": [],
+          "path": "web/style.css",
+          "bytes": 12036
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "doc.readme",
+          "kind": "doc",
+          "mutability": "MUTABLE",
+          "ordinal": 8,
+          "content_sha256": "2fad5f07f465d10bd355827d74a770c1ea9529ad9388ea71fb54139f7aeb4d56",
+          "depends_on": [
+            "code.analysis",
+            "code.server"
+          ],
+          "path": "README.md",
+          "bytes": 3982
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "doc.architecture",
+          "kind": "doc",
+          "mutability": "MUTABLE",
+          "ordinal": 9,
+          "content_sha256": "ea5d4a992ef7d050603adbc2b90ef4d4b3199d64ed88fe0937acc2dad4927ff2",
+          "depends_on": [
+            "code.analysis",
+            "code.server",
+            "web.app"
+          ],
+          "path": "docs/ARCHITECTURE.md",
+          "bytes": 10421
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "doc.usage",
+          "kind": "doc",
+          "mutability": "MUTABLE",
+          "ordinal": 10,
+          "content_sha256": "ca3a17f0d4d29bf148d0d2a0191c85d9e9104e9f6f812a21f5ef6db64414077a",
+          "depends_on": [
+            "code.server",
+            "tool.manifest"
+          ],
+          "path": "docs/USAGE.md",
+          "bytes": 6022
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "doc.deliverables",
+          "kind": "doc",
+          "mutability": "MUTABLE",
+          "ordinal": 11,
+          "content_sha256": "ebf556de1f5de703c8bfc3cefd88f370af72dca0302e0dcf02bba2df8763bd54",
+          "depends_on": [
+            "core.plan",
+            "doc.architecture"
+          ],
+          "path": "docs/DELIVERABLES.md",
+          "bytes": 11804
+        },
+        {
+          "t": "dmf.module/v1",
+          "module_id": "tool.manifest",
+          "kind": "tool",
+          "mutability": "MUTABLE",
+          "ordinal": 12,
+          "content_sha256": "f99aae32ac5a52631c1d2a17568c975d911c9da8a057655004ccc676e21eaae1",
+          "depends_on": [
+            "dmf.modules"
+          ],
+          "path": "tools/dmf_manifest.py",
+          "bytes": 10453
+        }
+      ]
+    }
+  ],
+  "audit": [
+    {
+      "chain_id": "urn:indoor-ad:doc:indoor-ad",
+      "seq": 1,
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "occurred_at": "2026-11-18T00:00:00Z",
+      "actor": "urn:indoor-ad:agent:team2",
+      "action": "version.commit",
+      "target": "urn:indoor-ad:version:indoor-ad/1",
+      "ticket_id": "IAD-1",
+      "detail": {
+        "risk_floor": 1,
+        "changed": [
+          "code.analysis",
+          "code.server",
+          "core.plan",
+          "data.air_log",
+          "dmf.modules",
+          "doc.architecture",
+          "doc.deliverables",
+          "doc.readme",
+          "doc.usage",
+          "tool.manifest",
+          "web.app",
+          "web.index",
+          "web.style"
+        ],
+        "removed": [],
+        "manifest_root": "4025053e9f81e20f742cf8b8d04948ce46b56f3c3f2a6951161aedf557b1cd4a",
+        "note": "산출물 기준선: 계획서 v0.3, 센서 로그 스냅샷, 탐지 엔진, 대시보드, 문서"
+      },
+      "entry_hash": "456d0a8c6e1e28e9628fe05ce5ff6cbe12cd719572abe46ea44499c7d10bd38a"
+    }
+  ]
+}

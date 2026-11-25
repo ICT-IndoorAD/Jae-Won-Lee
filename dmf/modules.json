@@ -1,0 +1,35 @@
+{
+  "document": {
+    "document_id": "indoor-ad",
+    "iri": "urn:indoor-ad:doc:indoor-ad",
+    "metadata": {
+      "dc:title": "실내 이상 징후 감지 및 관리 시스템 — 산출물 패키지",
+      "dc:creator": "ICT Safety PBL 2팀",
+      "dc:language": "ko",
+      "dc:type": "SoftwareProject",
+      "dcterms:accessRights": "INTERNAL"
+    }
+  },
+  "zones": {
+    "IMMUTABLE_CORE": "기준선. 제출된 계획서처럼 산출물 대조의 기준이 되는 파일. 바꾸려면 새 파일로 개정판을 추가하고 --core-amendment 로만 커밋 (R3)",
+    "RESTRICTED": "결과에 직접 영향을 주는 파일. 탐지 규칙, API 계약, 근거 데이터, 모듈 정의 자체 (R2, 2인 검토)",
+    "MUTABLE": "화면, 설명 문서, 도구 (R1, 1인 검토)"
+  },
+  "modules": [
+    {"module_id": "core.plan", "path": "docs/ICT Safety PBL_실내이상징후감지_2팀_팀장(이재원).docx", "kind": "plan", "mutability": "IMMUTABLE_CORE", "depends_on": []},
+
+    {"module_id": "data.air_log", "path": "air_log.csv", "kind": "dataset", "mutability": "RESTRICTED", "depends_on": []},
+    {"module_id": "code.analysis", "path": "analysis.py", "kind": "code", "mutability": "RESTRICTED", "depends_on": ["data.air_log"]},
+    {"module_id": "code.server", "path": "server.py", "kind": "code", "mutability": "RESTRICTED", "depends_on": ["code.analysis"]},
+    {"module_id": "dmf.modules", "path": "dmf/modules.json", "kind": "policy", "mutability": "RESTRICTED", "depends_on": []},
+
+    {"module_id": "web.index", "path": "web/index.html", "kind": "ui", "mutability": "MUTABLE", "depends_on": ["web.app", "web.style"]},
+    {"module_id": "web.app", "path": "web/app.js", "kind": "ui", "mutability": "MUTABLE", "depends_on": ["code.server"]},
+    {"module_id": "web.style", "path": "web/style.css", "kind": "ui", "mutability": "MUTABLE", "depends_on": []},
+    {"module_id": "doc.readme", "path": "README.md", "kind": "doc", "mutability": "MUTABLE", "depends_on": ["code.server", "code.analysis"]},
+    {"module_id": "doc.architecture", "path": "docs/ARCHITECTURE.md", "kind": "doc", "mutability": "MUTABLE", "depends_on": ["code.analysis", "code.server", "web.app"]},
+    {"module_id": "doc.usage", "path": "docs/USAGE.md", "kind": "doc", "mutability": "MUTABLE", "depends_on": ["code.server", "tool.manifest"]},
+    {"module_id": "doc.deliverables", "path": "docs/DELIVERABLES.md", "kind": "doc", "mutability": "MUTABLE", "depends_on": ["core.plan", "doc.architecture"]},
+    {"module_id": "tool.manifest", "path": "tools/dmf_manifest.py", "kind": "tool", "mutability": "MUTABLE", "depends_on": ["dmf.modules"]}
+  ]
+}
