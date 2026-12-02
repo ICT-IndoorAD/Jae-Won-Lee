@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우리 방 공기 — 요양원 병실</title>
+<!--
+  페르소나 1: 요양원 병실 (DMF 모듈 web.care, MUTABLE → depends_on web.persona.core)
+  사용자: 기저 질환이 있는 어르신(주 사용자) · 요양보호사/간호사(설정·확인)
+  설계 요점
+   - 한 화면에 '지금 방 공기' 한 가지 결론 + '지금 할 일' 최대 3개. 차트·약어·영문 단위는 직원 화면으로.
+   - 기본 글자 20px × 1.0/1.2/1.4배, 버튼 최소 72px, 색 + 모양(✓ ! ‼ ?) + 글자 3중 표시 (노안·백내장·색각 저하).
+   - 날짜·요일·시각을 크게 (시간 감각 유지). 밤(21~06시)에는 눈부심 적은 어두운 화면.
+   - 깜빡임·자동 소리 없음. '소리로 듣기'를 눌렀을 때만 천천히 읽어 줌.
+   - 측정이 멈추거나 센서가 이상하면 '좋아요'가 아니라 '확인이 필요해요' (D-2).
+   - 질환은 직원이 설정. 화면에는 진단명 대신 '숨쉬기 관리' 같은 관리 이름만 표시 (다인실 사생활).
+-->
+<style>
+  :root {
+    --scale: 1;
+    --page: #f6f3ec; --surface: #ffffff; --surface-2: #efebe2; --text: #1b1a17; --text-2: #4a4740; --line: #d8d2c4;
+    --good: #1f7a3c; --good-bg: #e3f3e7; --caution: #7a4a00; --caution-bg: #fff0cc; --caution-mark: #d99a00;
+    --danger: #a11d1d; --danger-bg: #fde3e1; --unknown: #3d4a57; --unknown-bg: #e6eaef; --accent: #1f5fa8;
+    --face-good: #2e9d55; --face-caution: #e0a21a; --face-danger: #d64040; --face-unknown: #7b8794;
+    font-size: calc(20px * var(--scale));
+  }
+  body.night {
+    --page: #15120e; --surface: #1f1b16; --surface-2: #2a251e; --text: #f1e6d2; --text-2: #c9bba3; --line: #3b342a;
+    --good: #8fd3a2; --good-bg: #1f2d22; --caution: #f3c969; --caution-bg: #33290f; --danger: #f29b93; --danger-bg: #3a1d1a;
+    --unknown: #c3cbd4; --unknown-bg: #262a30; --accent: #8db8ea;
+    --face-good: #3f8f5a; --face-caution: #b98a22; --face-danger: #b24a44; --face-unknown: #66707b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--page); color: var(--text); line-height: 1.45;
+    font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column; word-break: keep-all;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 4px solid var(--accent); outline-offset: 3px; }
+
+  /* 상단: 시계 */
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.5rem; flex-wrap: wrap; }
+  .time { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+  .date { font-size: 1.3rem; color: var(--text-2); font-weight: 600; }
+  .top-tools { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+  .sizes { display: flex; border: 2px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
+  .sizes button { border: 0; background: none; min-width: 64px; min-height: 64px; font-weight: 800; }
+  .sizes button[aria-pressed="true"] { background: var(--text); color: var(--page); }
+  .sizes button:nth-child(1) { font-size: 1rem; } .sizes button:nth-child(2) { font-size: 1.3rem; } .sizes button:nth-child(3) { font-size: 1.6rem; }
+  .staff-btn { min-height: 64px; padding: 0 1.1rem; border-radius: 14px; border: 2px solid var(--line); background: var(--surface); font-size: 1rem; color: var(--text-2); }
+
+  .chip { margin: 0 1.5rem; padding: .5rem 1rem; border-radius: 12px; font-size: .95rem; font-weight: 600; background: var(--surface-2); color: var(--text-2); }
+  .chip.demo { background: #2b2b2b; color: #fff; }
+  body.night .chip.demo { background: #f1e6d2; color: #15120e; }
+  .chip.replay { background: #1f4f8a; color: #fff; }
+  body.night .chip.replay { background: #8db8ea; color: #15120e; }
+  /* 수집 기록 재생 막대 (직원 · 발표용, 어르신 화면에서는 한 줄로 작게) */
+  .replay-bar { margin: .5rem 1.5rem 0; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .9rem; }
+  .replay-bar[hidden] { display: none; }
+  .rp-btn { min-width: 52px; min-height: 52px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); font-size: 1.1rem; }
+  .rp-range { flex: 1; min-width: 10rem; height: 2rem; accent-color: var(--accent); }
+  .rp-label { flex-basis: 100%; font-weight: 700; color: var(--text-2); }
+
+  main { flex: 1; display: grid; gap: 1.25rem; padding: 1.25rem 1.5rem; grid-template-columns: 1.15fr 1fr; grid-template-areas: "hero todo" "tiles tiles"; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; grid-template-areas: "hero" "todo" "tiles"; } }
+
+  /* 결론 */
+  .hero { grid-area: hero; display: flex; gap: 1.5rem; align-items: center; padding: 1.5rem 1.75rem; border-radius: 28px; border: 4px solid transparent; }
+  .hero .face { width: 9rem; height: 9rem; flex: none; }
+  .hero-label { margin: 0; font-size: 1.3rem; font-weight: 700; color: var(--text-2); }
+  .hero h1 { margin: .1rem 0 .4rem; font-size: 4rem; line-height: 1.05; letter-spacing: -0.03em; }
+  .hero p.msg { margin: 0; font-size: 1.5rem; font-weight: 600; }
+  .care-tag { margin: .9rem 0 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .care-tag span { font-size: 1rem; font-weight: 700; padding: .3rem .7rem; border-radius: 999px; background: var(--surface); border: 2px solid var(--line); color: var(--text-2); }
+  .lv-good { background: var(--good-bg); color: var(--good); border-color: var(--good); }
+  .lv-caution { background: var(--caution-bg); color: var(--caution); border-color: var(--caution-mark); }
+  .lv-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+  .lv-unknown, .lv-check, .lv-stopped { background: var(--unknown-bg); color: var(--unknown); border-color: var(--unknown); }
+  .hero.lv-danger { border-width: 6px; }
+
+  /* 할 일 */
+  .todo { grid-area: todo; }
+  .todo h2, .tiles-h { margin: 0 0 .75rem; font-size: 1.6rem; }
+  .actions { display: grid; gap: .9rem; }
+  .act { display: flex; gap: 1rem; align-items: center; padding: 1.1rem 1.25rem; border-radius: 22px; background: var(--surface); border: 3px solid var(--line); text-align: left; width: 100%; }
+  .act .ic { font-size: 2.6rem; line-height: 1; flex: none; width: 3.2rem; text-align: center; }
+  .act strong { display: block; font-size: 1.45rem; line-height: 1.3; }
+  .act small { display: block; font-size: 1.05rem; color: var(--text-2); font-weight: 600; margin-top: .2rem; }
+  .act.urgent { border-color: var(--danger); background: var(--danger-bg); }
+  .act.urgent strong { color: var(--danger); }
+  .act.soon { border-style: dashed; }
+  button.act { min-height: 88px; }
+
+  /* 지표 */
+  .tiles-wrap { grid-area: tiles; }
+  .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; }
+  @media (max-width: 1100px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 600px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile { position: relative; padding: 1.1rem 1rem 1rem; border-radius: 22px; border: 3px solid; display: flex; flex-direction: column; gap: .15rem; }
+  .tile .t-ic { font-size: 2.2rem; line-height: 1.1; }
+  .tile .t-name { font-size: 1.15rem; font-weight: 700; color: var(--text); }
+  .tile .t-name small { font-size: .8rem; color: var(--text-2); font-weight: 600; }
+  .tile .t-state { font-size: 1.6rem; font-weight: 800; line-height: 1.2; }
+  .tile .t-val { font-size: 1rem; color: var(--text-2); font-weight: 600; }
+  .tile .t-mark { position: absolute; top: .8rem; right: .8rem; min-width: 2.4rem; height: 2.4rem; border-radius: 999px; display: grid; place-items: center; font-weight: 900; font-size: 1.2rem; background: currentColor; }
+  .tile .t-mark b { color: var(--surface); }
+  .tile .t-soon { font-size: .95rem; font-weight: 700; color: var(--text); margin-top: .3rem; }
+  .tile.watched { box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--accent); }
+  .tile .ribbon { align-self: flex-start; font-size: .8rem; font-weight: 800; padding: .1rem .5rem; border-radius: 6px; background: var(--accent); color: #fff; margin-bottom: .2rem; }
+  body.night .tile .ribbon { color: #15120e; }
+
+  /* 하단 큰 버튼 */
+  .bottom { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; padding: 1rem 1.5rem 1.25rem; background: linear-gradient(transparent, var(--page) 30%); }
+  .big { min-height: 88px; border-radius: 24px; font-size: 1.7rem; font-weight: 800; border: 3px solid var(--text); background: var(--surface); }
+  .big.call { background: var(--danger); border-color: var(--danger); color: #fff; }
+  body.night .big.call { color: #15120e; }
+
+  /* 대화상자 */
+  dialog { border: 0; border-radius: 28px; padding: 0; max-width: min(920px, 94vw); width: 100%; background: var(--surface); color: var(--text); }
+  dialog::backdrop { background: rgba(0, 0, 0, .55); }
+  .dlg { padding: 2rem; }
+  .dlg h2 { margin: 0 0 1rem; font-size: 2rem; }
+  .call-dlg .bell { font-size: 5rem; text-align: center; }
+  .call-dlg p.main { font-size: 2.2rem; font-weight: 800; text-align: center; margin: .5rem 0; }
+  .call-dlg p.note { font-size: 1.1rem; text-align: center; color: var(--text-2); }
+  .dlg .row { display: flex; gap: .75rem; justify-content: flex-end; margin-top: 1.5rem; flex-wrap: wrap; }
+  .dlg .row .big { min-width: 12rem; }
+
+  .staff { font-size: .85rem; }
+  .staff h3 { font-size: 1.1rem; margin: 1.5rem 0 .6rem; }
+  .conds { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .6rem; }
+  .conds label { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem; border: 2px solid var(--line); border-radius: 14px; cursor: pointer; }
+  .conds input { width: 1.6rem; height: 1.6rem; margin-top: .1rem; flex: none; }
+  .conds b { display: block; font-size: 1rem; }
+  .conds span { color: var(--text-2); }
+  .seg { display: inline-flex; border: 2px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .seg button { border: 0; background: none; padding: .6rem 1rem; min-height: 48px; font-weight: 700; }
+  .seg button[aria-pressed="true"] { background: var(--text); color: var(--page); }
+  .staff select { font: inherit; padding: .5rem; min-height: 48px; border-radius: 10px; border: 2px solid var(--line); background: var(--surface); color: var(--text); }
+  .staff table { width: 100%; border-collapse: collapse; }
+  .staff th, .staff td { text-align: left; padding: .5rem .4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .staff th { color: var(--text-2); font-weight: 700; }
+  .pill { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-weight: 800; border: 2px solid; }
+  .muted { color: var(--text-2); }
+  .close-x { float: right; min-width: 64px; min-height: 64px; border-radius: 14px; border: 2px solid var(--line); background: var(--surface-2); font-size: 1.4rem; font-weight: 800; }
+  @media (prefers-reduced-motion: no-preference) { .hero, .tile, .act { transition: background-color .6s, border-color .6s; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="time" id="time">–</div>
+    <div class="date" id="date"></div>
+  </div>
+  <div class="top-tools">
+    <div class="sizes" role="group" aria-label="글자 크기">
+      <button data-scale="1" aria-label="글자 보통">가</button>
+      <button data-scale="1.2" aria-label="글자 크게">가</button>
+      <button data-scale="1.4" aria-label="글자 아주 크게">가</button>
+    </div>
+    <button class="staff-btn" id="staff-btn">⚙ 직원 설정</button>
+  </div>
+</header>
+<div class="chip" id="mode-chip">연결 중…</div>
+<div class="replay-bar" id="replay-bar" hidden></div>
+
+<main>
+  <section class="hero lv-unknown" id="hero" aria-live="polite">
+    <div class="face" id="face"></div>
+    <div>
+      <p class="hero-label">지금 방 공기</p>
+      <h1 id="status-word">확인 중</h1>
+      <p class="msg" id="status-msg">잠시만 기다려 주세요.</p>
+      <div class="care-tag" id="care-tag"></div>
+    </div>
+  </section>
+
+  <section class="todo" aria-labelledby="todo-h">
+    <h2 id="todo-h">지금 할 일</h2>
+    <div class="actions" id="actions"></div>
+  </section>
+
+  <section class="tiles-wrap" aria-labelledby="tiles-h">
+    <h2 class="tiles-h" id="tiles-h">자세히 보기</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+</main>
+
+<footer class="bottom">
+  <button class="big" id="speak-btn">🔊 소리로 듣기</button>
+  <button class="big call" id="call-btn">🔔 직원 부르기</button>
+</footer>
+
+<dialog id="call-dlg" class="call-dlg" aria-labelledby="call-h">
+  <div class="dlg">
+    <div class="bell" aria-hidden="true">🔔</div>
+    <p class="main" id="call-h">침대 옆 호출 벨을<br>눌러 주세요</p>
+    <p class="note">이 화면은 아직 직원에게 직접 연락하지 못해요.<br>(알림 기능 준비 중 · 계획서 5.8절)</p>
+    <div class="row"><button class="big" id="call-ok">알겠어요</button></div>
+  </div>
+</dialog>
+
+<dialog id="staff-dlg" aria-labelledby="staff-h">
+  <div class="dlg staff">
+    <button class="close-x" id="staff-close" aria-label="닫기">✕</button>
+    <h2 id="staff-h">직원 설정</h2>
+
+    <h3>어르신 건강 정보 <span class="muted">(여러 개 선택)</span></h3>
+    <div class="conds" id="conds"></div>
+    <p class="muted">선택한 질환의 <b>관심 지표</b>가 '주의'가 되면 어르신 화면에는 한 단계 높여 '위험'으로 알리고, 1시간 안에 나빠질 것으로 예상되면 미리 알려 드립니다.
+      경계값 자체는 바꾸지 않습니다 (analysis.py <code>THRESHOLDS</code>, D-3). 관심 지표는 일반적인 생활 수칙 수준의 예시이며, 어르신별 기준은 의료진과 정하세요.</p>
+
+    <h3>화면</h3>
+    <p>밤 화면 (21시~6시 어둡게) &nbsp;
+      <span class="seg" id="night-seg">
+        <button data-night="auto">자동</button><button data-night="on">켜기</button><button data-night="off">끄기</button>
+      </span></p>
+
+    <h3>데이터</h3>
+    <div id="data-ctl"></div>
+
+    <h3>현재 판정 근거</h3>
+    <div style="overflow-x:auto"><table id="staff-table"></table></div>
+    <p class="muted" id="outdoor-note"></p>
+  </div>
+</dialog>
+
+<script src="persona-core.js"></script>
+<script>
+'use strict';
+const P = window.PersonaCore;
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = P.esc;
+
+/* ------------------------------------------------------------ 어르신 질환 프로필
+ * watch: 관심 지표와 방향 (low / high / both). tip: `${지표}_${방향}` 별 추가 안내.
+ * 일반적인 생활 수칙 수준의 예시이며 진단·처방이 아니다.
+ */
+const CONDITIONS = [
+  { id: 'resp', name: '호흡기 질환', detail: '천식 · 만성폐쇄성폐질환(COPD)', tag: '🫁 숨쉬기 관리',
+    watch: { pm25: 'high', voc: 'high', humi: 'both' },
+    tip: { pm25_high: '숨이 차면 바로 직원을 부르세요. 흡입기를 가까이 두세요.', voc_high: '냄새가 기침을 일으킬 수 있어요.',
+           humi_low: '마른 공기는 기침을 나게 해요.', humi_high: '눅눅하면 곰팡이가 생겨 숨쉬기 어려울 수 있어요.' } },
+  { id: 'heart', name: '심장 · 혈압 질환', detail: '고혈압 · 심부전 · 협심증', tag: '❤️ 심장 관리',
+    watch: { temp: 'both' },
+    tip: { temp_low: '추우면 혈압이 오를 수 있어요.', temp_high: '더우면 심장이 힘들어요. 천천히 움직이세요.' } },
+  { id: 'diabetes', name: '당뇨병', detail: '탈수 · 열 관련 위험', tag: '🩸 당뇨 관리',
+    watch: { temp: 'high', humi: 'low' },
+    tip: { temp_high: '땀이 나면 몸에 물이 부족해져요.', humi_low: '목이 마르기 전에 물을 드세요.' } },
+  { id: 'cognitive', name: '치매 · 인지 저하', detail: '불편함을 말로 표현하기 어려움', tag: '🧠 편안함 관리',
+    watch: { temp: 'both', co2: 'high' },
+    tip: { co2_high: '공기가 답답하면 졸리거나 불안해질 수 있어요.', temp_low: '추워도 말씀하지 못하실 수 있어요.', temp_high: '더워도 말씀하지 못하실 수 있어요.' } },
+  { id: 'joint', name: '관절염', detail: '퇴행성 · 류마티스', tag: '🦵 관절 관리',
+    watch: { temp: 'low', humi: 'high' },
+    tip: { temp_low: '추우면 관절이 더 아플 수 있어요. 무릎 담요를 덮으세요.', humi_high: '눅눅하면 관절이 더 쑤실 수 있어요.' } },
+  { id: 'skin', name: '피부 건조 · 욕창 위험', detail: '장기 와상 · 피부 약함', tag: '🧴 피부 관리',
+    watch: { humi: 'both' },
+    tip: { humi_low: '피부가 마르면 가려워요. 보습제를 발라 주세요.', humi_high: '눅눅하면 피부가 짓무를 수 있어요. 자세를 바꿔 주세요.' } },
+];
+
+const NAME = { temp: ['온도', ''], humi: ['습도', ''], co2: ['환기', '이산화탄소'], pm25: ['미세먼지', ''], voc: ['냄새', '화학물질'] };
+const ICON = { temp: '🌡️', humi: '💧', co2: '🌬️', pm25: '😷', voc: '👃' };
+const STATE = {
+  temp: { good: '알맞아요', low: '추워요', high: '더워요' },
+  humi: { good: '알맞아요', low: '건조해요', high: '눅눅해요' },
+  co2: { good: '상쾌해요', high: '답답해요' },
+  pm25: { good: '깨끗해요', high: '먼지가 많아요' },
+  voc: { good: '괜찮아요', high: '냄새가 나요' },
+};
+const PHRASE = { temp_low: '방이 추워요', temp_high: '방이 더워요', humi_low: '공기가 건조해요', humi_high: '공기가 눅눅해요',
+  co2_high: '공기가 답답해요', pm25_high: '미세먼지가 많아요', voc_high: '냄새나 화학물질이 있어요' };
+// 상태 말은 실제 측정 등급(서버 판정)을 따른다. 맞춤 상향은 색 · 표시로만 드러낸다 (과장 방지).
+const STRONG = { pm25_high: '먼지가 매우 많아요', voc_high: '냄새가 심해요' };
+const stateWord = (g, dir, strong) => strong ? (STRONG[`${g}_${dir}`] || '매우 ' + STATE[g][dir]) : STATE[g][dir];
+const SOON_PHRASE = { co2_high: '공기가 답답해질 수 있어요', pm25_high: '미세먼지가 많아질 수 있어요', temp_low: '방이 추워질 수 있어요',
+  temp_high: '방이 더워질 수 있어요', humi_low: '공기가 건조해질 수 있어요', humi_high: '공기가 눅눅해질 수 있어요', voc_high: '냄새가 날 수 있어요' };
+const WORD = { good: '좋아요', caution: '조심하세요', danger: '위험해요', check: '확인이 필요해요', stopped: '측정이 멈췄어요' };
+const MARK = { good: ['✓', '좋음'], caution: ['!', '조심'], danger: ['‼', '위험'], unknown: ['?', '확인 필요'] };
+const LV_TXT = { good: '좋음', caution: '주의', danger: '위험', unknown: '확인 필요', null: '–' };
+
+/* ------------------------------------------------------------ 설정 */
+const settings = Object.assign({ conds: [], scale: 1, night: 'auto' }, P.store.get('care.settings') || {});
+const save = () => P.store.set('care.settings', settings);
+// 시연 링크용: ?conds=resp,heart&scale=1.2&night=on 은 이번 화면에만 적용 (저장하지 않음)
+(function urlOverrides() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('conds')) settings.conds = q.get('conds').split(',').filter(id => CONDITIONS.some(c => c.id === id));
+  if (['1', '1.2', '1.4'].includes(q.get('scale'))) settings.scale = +q.get('scale');
+  if (['auto', 'on', 'off'].includes(q.get('night'))) settings.night = q.get('night');
+})();
+let snap = null, ev = null, lastSpeech = '';
+
+function activeConds() { return CONDITIONS.filter(c => settings.conds.includes(c.id)); }
+
+/* ------------------------------------------------------------ 시계 · 밤 화면 */
+function tickClock() {
+  const d = new Date();
+  const h = d.getHours(), m = d.getMinutes();
+  $('#time').textContent = `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}시 ${m}분`;
+  $('#date').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
+  const night = settings.night === 'on' || (settings.night === 'auto' && (h >= 21 || h < 6));
+  document.body.classList.toggle('night', night);
+}
+
+function applyScale() {
+  document.documentElement.style.setProperty('--scale', settings.scale);
+  $$('.sizes button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.scale === settings.scale)));
+}
+
+/* ------------------------------------------------------------ 얼굴 */
+function face(kind) {
+  const k = { check: 'unknown', stopped: 'unknown' }[kind] || kind;
+  const fill = `var(--face-${k})`;
+  const eyes = kind === 'stopped'
+    ? '<path d="M28 42 h14 M58 42 h14" stroke="#fff" stroke-width="6" stroke-linecap="round"/>'
+    : '<circle cx="35" cy="40" r="6.5" fill="#fff"/><circle cx="65" cy="40" r="6.5" fill="#fff"/>';
+  const mouth = {
+    good: '<path d="M28 60 Q50 82 72 60" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>',
+    caution: '<path d="M31 66 H69" stroke="#fff" stroke-width="7" stroke-linecap="round"/>',
+    danger: '<path d="M30 74 Q50 54 70 74" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>',
+    check: '<text x="50" y="84" text-anchor="middle" font-size="34" font-weight="900" fill="#fff">?</text>',
+    stopped: '<path d="M36 68 H64" stroke="#fff" stroke-width="7" stroke-linecap="round"/>',
+  }[kind];
+  return `<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true"><circle cx="50" cy="50" r="47" fill="${fill}"/>${eyes}${mouth}</svg>`;
+}
+
+/* ------------------------------------------------------------ 할 일 */
+function actionsFor(s, e) {
+  const conds = activeConds();
+  const clean = P.outdoorClean(s);
+  const A = [];
+  const tipOf = (g, dir) => conds.map(c => c.tip?.[`${g}_${dir}`]).filter(Boolean)[0];
+
+  if (e.overall === 'stopped') {
+    return [{ ic: '🔔', t: '직원에게 알려 주세요', s: '공기 측정기가 멈춰서 지금 상태를 알 수 없어요.', urgent: true, call: true }];
+  }
+  const bad = P.GROUPS.filter(g => ['caution', 'danger'].includes(e.items[g].level))
+    .sort((a, b) => P.RANK[e.items[b].level] - P.RANK[e.items[a].level] || (e.items[b].focus - e.items[a].focus));
+  for (const g of bad) {
+    const it = e.items[g], key = `${g}_${it.dir}`;
+    const tip = tipOf(g, it.dir);
+    let a;
+    if (key === 'co2_high') a = clean === false
+      ? { ic: '🪟', t: '창문은 5분만 열고 공기청정기를 켜 주세요', s: '바깥 미세먼지도 나빠요.' }
+      : { ic: '🪟', t: '창문을 10분쯤 열어 주세요', s: '직원에게 부탁하셔도 돼요.' };
+    else if (key === 'pm25_high') a = clean === true
+      ? { ic: '🪟', t: '창문을 열어 먼지를 내보내 주세요', s: '바깥 공기가 더 깨끗해요.' }
+      : { ic: '🌀', t: '창문을 닫고 공기청정기를 켜 주세요', s: clean === false ? '바깥 미세먼지도 나빠요.' : '' };
+    else if (key === 'voc_high') a = { ic: '🪟', t: '창문을 열어 냄새를 빼 주세요', s: '소독약 · 방향제를 잠시 치워 주세요.' };
+    else if (key === 'temp_low') a = { ic: '🧣', t: '겉옷이나 이불을 덮으세요', s: '난방을 확인해 달라고 말씀하세요.' };
+    else if (key === 'temp_high') a = { ic: '🥤', t: '물을 한 잔 드시고 시원하게 쉬세요', s: '냉방을 부탁하셔도 돼요.' };
+    else if (key === 'humi_low') a = { ic: '🥤', t: '물을 드시고 가습기를 켜 주세요', s: '' };
+    else if (key === 'humi_high') a = { ic: '💨', t: '제습기를 켜거나 환기해 주세요', s: '' };
+    if (!a) continue;
+    if (tip) a.s = [tip, a.s].filter(Boolean).join(' ');
+    a.urgent = it.level === 'danger';
+    if (!A.some(x => x.t === a.t)) A.push(a);
+  }
+  if (bad.some(g => e.items[g].level === 'danger' && e.items[g].focus)) {
+    A.unshift({ ic: '🔔', t: '몸이 불편하시면 바로 직원을 부르세요', s: '', urgent: true, call: true });
+  }
+  // 미리 알림: 관심 지표 또는 환기(CO₂)만
+  for (const g of P.GROUPS) {
+    const so = e.items[g].soon;
+    if (!so || !(so.watched || g === 'co2')) continue;
+    A.push({ ic: '⏰', t: `${so.minutes}분쯤 뒤 ${SOON_PHRASE[`${g}_${so.dir}`] || '공기가 나빠질 수 있어요'}`,
+             s: g === 'co2' ? '미리 창문을 열어 두면 좋아요.' : '미리 준비해 두면 좋아요.', soon: true });
+  }
+  if (e.overall === 'check') {
+    A.push({ ic: '🛠️', t: '측정기 점검이 필요해요', s: '직원에게 알려 주세요.', call: true });
+  }
+  if (!A.length) A.push({ ic: '😊', t: '지금처럼 편하게 쉬세요', s: '물은 자주 조금씩 드세요.' });
+  return A.slice(0, 3);
+}
+
+/* ------------------------------------------------------------ 그리기 */
+function render() {
+  if (!snap) return;
+  renderChip();
+  P.renderReplayBar($('#replay-bar'), snap);
+  if (snap.empty) {
+    $('#status-word').textContent = '확인 중';
+    $('#status-msg').textContent = snap.mode === 'replay' ? '수집 기록을 불러오고 있어요.' : '측정 기록이 아직 없어요.';
+    return;
+  }
+  ev = P.evaluate(snap, activeConds());
+  const o = ev.overall;
+
+  // 결론
+  $('#hero').className = `hero lv-${o}`;
+  $('#face').innerHTML = face(o);
+  $('#status-word').textContent = WORD[o];
+  $('.hero-label').textContent = snap.mode !== 'replay' ? '지금 방 공기' : (snap.gap ? '측정이 끊긴 때' : `${P.fmtStamp(snap.time)} 방 공기`);
+  let msg;
+  if (o === 'good') msg = '방 공기가 깨끗하고 편안해요.';
+  else if (o === 'stopped') msg = snap.gap ? '이때는 측정 기록이 없어요.' : '지금 공기 상태를 알 수 없어요.';
+  else if (o === 'check') msg = '측정기 하나가 제대로 재지 못하고 있어요.';
+  else {
+    const bad = P.GROUPS.filter(g => ['caution', 'danger'].includes(ev.items[g].level))
+      .sort((a, b) => P.RANK[ev.items[b].level] - P.RANK[ev.items[a].level]);
+    msg = bad.slice(0, 2).map(g => PHRASE[`${g}_${ev.items[g].dir}`]).join(', ') + '.';
+    if (bad.some(g => ev.items[g].escalated)) msg += ' 건강에 맞춰 더 일찍 알려 드려요.';
+  }
+  $('#status-msg').textContent = msg;
+  $('#care-tag').innerHTML = activeConds().map(c => `<span>${esc(c.tag)}</span>`).join('');
+
+  // 할 일
+  const acts = actionsFor(snap, ev);
+  $('#actions').innerHTML = acts.map((a, i) => {
+    const tag = a.call ? 'button' : 'div';
+    return `<${tag} class="act${a.urgent ? ' urgent' : ''}${a.soon ? ' soon' : ''}" ${a.call ? `data-call="1"` : ''}>
+      <span class="ic" aria-hidden="true">${a.ic}</span>
+      <span><strong>${esc(a.t)}</strong>${a.s ? `<small>${esc(a.s)}</small>` : ''}</span></${tag}>`;
+  }).join('');
+  $$('#actions [data-call]').forEach(b => b.addEventListener('click', openCall));
+
+  // 지표
+  $('#tiles').innerHTML = P.GROUPS.map(g => {
+    const it = ev.items[g], x = snap.m[g];
+    const lv = it.level;
+    const st = lv === 'unknown' ? (it.reason === 'stopped' ? '알 수 없어요' : '점검 필요')
+      : (it.dir ? stateWord(g, it.dir, it.base === 'danger') : STATE[g].good);
+    const [mk, mkTxt] = MARK[lv];
+    const val = lv === 'unknown' ? (it.reason === 'sensor' ? '측정기를 확인해 주세요' : '측정 멈춤') : P.fmt(g, x.value);
+    const soon = it.soon && (it.soon.watched || g === 'co2') ? `<div class="t-soon">⏰ ${it.soon.minutes}분쯤 뒤 ${SOON_PHRASE[`${g}_${it.soon.dir}`] || '나빠질 수 있어요'}</div>` : '';
+    return `<article class="tile lv-${lv}${it.watched ? ' watched' : ''}" aria-label="${NAME[g][0]} ${st}, ${mkTxt}">
+      ${it.watched ? '<span class="ribbon">맞춤</span>' : ''}
+      <span class="t-mark" aria-hidden="true"><b>${mk}</b></span>
+      <div class="t-ic" aria-hidden="true">${ICON[g]}</div>
+      <div class="t-name">${NAME[g][0]} ${NAME[g][1] ? `<small>${NAME[g][1]}</small>` : ''}</div>
+      <div class="t-state">${st}</div>
+      <div class="t-val">${val}</div>${soon}
+    </article>`;
+  }).join('');
+
+  if ($('#staff-dlg').open) renderStaffTable();
+}
+
+function renderChip() {
+  const c = $('#mode-chip');
+  if (snap.mode === 'demo') {
+    c.className = 'chip demo';
+    c.textContent = `가상 시연 · ${P.SCENARIOS[snap.scenario].label} — 실제 측정값이 아닙니다`;
+  } else if (snap.mode === 'replay') {
+    c.className = 'chip replay';
+    c.textContent = snap.empty ? '수집 기록 불러오는 중…'
+      : snap.gap ? `수집 기록 다시 보기 · 수신 공백 구간 (${snap.gap.desc.replace('데이터 수신 공백 ', '')}) — 이 동안은 측정값이 없습니다`
+      : `수집 기록 다시 보기 · ${P.fmtStamp(snap.time)}에 잰 값 — 지금 공기가 아닙니다`;
+  } else if (snap.empty) {
+    c.className = 'chip'; c.textContent = '측정 기록 없음';
+  } else {
+    c.className = 'chip';
+    const t = P.fmtStamp(snap.time);
+    c.textContent = snap.stale
+      ? `측정 멈춤 · 마지막 측정 ${t} (${P.fmtAge(snap.ageSec)} 전) — 지난 기록은 직원 설정 › 수집 기록에서 볼 수 있어요`
+      : `● 실시간 측정 중 · ${t}`;
+  }
+}
+
+/* ------------------------------------------------------------ 직원 화면 */
+// 대화상자를 열 때 한 번: 질환 선택 · 데이터 모드. 갱신 때마다: 판정 근거 표.
+function openStaff() {
+  renderConds();
+  P.renderDataControls($('#data-ctl'), { liveLabel: '실시간 센서', demoLabel: '가상 시연' });
+  $$('#night-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.night === settings.night)));
+  renderStaffTable();
+  $('#staff-dlg').showModal();
+}
+function renderConds() {
+  $('#conds').innerHTML = CONDITIONS.map(c => `<label><input type="checkbox" value="${c.id}" ${settings.conds.includes(c.id) ? 'checked' : ''}>
+    <span><b>${esc(c.name)}</b><span>${esc(c.detail)}</span><br><span>관심: ${Object.entries(c.watch).map(([g, d]) => `${NAME[g][0]}${{ low: '↓', high: '↑', both: '↕' }[d]}`).join(' · ')}</span></span></label>`).join('');
+  $$('#conds input').forEach(i => i.addEventListener('change', () => {
+    settings.conds = $$('#conds input:checked').map(x => x.value); save(); render();
+  }));
+}
+function renderStaffTable() {
+  if (!snap || snap.empty || !ev) { $('#staff-table').innerHTML = ''; $('#outdoor-note').textContent = ''; return; }
+  const condName = id => CONDITIONS.find(c => c.id === id).name;
+  const pill = lv => `<span class="pill lv-${lv || 'unknown'}">${LV_TXT[lv] ?? '–'}</span>`;
+  $('#staff-table').innerHTML = `<thead><tr><th>지표</th><th>값</th><th>서버 판정</th><th>어르신 화면</th><th>근거</th></tr></thead><tbody>${
+    P.GROUPS.map(g => {
+      const it = ev.items[g], x = snap.m[g];
+      const why = [];
+      if (it.reason === 'stopped') why.push(snap.gap ? snap.gap.desc : `수신 중단 (${P.fmtAge(snap.ageSec)})`);
+      if (x.issue) why.push(`센서 이상: ${x.issue.desc}`);
+      if (it.escalated) why.push(`주의 → 위험 상향 (${it.by.map(condName).join(', ')})`);
+      else if (it.focus) why.push(`관심 지표 (${it.by.map(condName).join(', ')})`);
+      if (it.soon) why.push(`약 ${it.soon.minutes}분 뒤 기준 도달 예상 (추세, 신뢰 구간)`);
+      return `<tr><td>${NAME[g][0]}${NAME[g][1] ? ` (${NAME[g][1]})` : ''}</td><td>${P.fmt(g, x.value)}</td>
+        <td>${pill(x.level)}</td><td>${pill(it.level)}</td><td>${esc(why.join(' · ')) || '–'}</td></tr>`;
+    }).join('')}</tbody>`;
+  const o = snap.outdoor;
+  $('#outdoor-note').textContent = o && o.pm25 !== null
+    ? `바깥 미세먼지 ${Math.round(o.pm25)}㎍/㎥ (${o.source}) — ${P.outdoorClean(snap) ? '창문 환기 가능' : '창문 환기는 짧게'}`
+    : '바깥 공기 정보를 불러오지 못했습니다. 창문 환기 판단은 실내 기준만으로 안내합니다.';
+}
+
+/* ------------------------------------------------------------ 소리 */
+function speechText() {
+  if (!snap || snap.empty || !ev) return '아직 공기 측정 기록이 없어요.';
+  const acts = actionsFor(snap, ev);
+  if (snap.mode === 'replay') return `지난 기록을 다시 보고 있어요. ${P.fmtStamp(snap.time)}의 방 공기는, ${WORD[ev.overall]}. ${$('#status-msg').textContent} ` +
+    `그때 할 일. ${acts.map(a => a.t).join('. ')}.`;
+  return `${$('#time').textContent}입니다. 지금 방 공기는, ${WORD[ev.overall]}. ${$('#status-msg').textContent} ` +
+    `지금 할 일. ${acts.map(a => a.t).join('. ')}.`;
+}
+
+/* ------------------------------------------------------------ 이벤트 */
+function openCall() { $('#call-dlg').showModal(); }
+$('#call-btn').addEventListener('click', openCall);
+$('#call-ok').addEventListener('click', () => $('#call-dlg').close());
+$('#speak-btn').addEventListener('click', () => {
+  if (!P.speak(speechText(), 0.85)) alert('이 기기에서는 소리로 읽기를 쓸 수 없어요.');
+});
+$$('.sizes button').forEach(b => b.addEventListener('click', () => { settings.scale = +b.dataset.scale; save(); applyScale(); }));
+$('#staff-btn').addEventListener('click', openStaff);
+$('#staff-close').addEventListener('click', () => $('#staff-dlg').close());
+$$('#night-seg button').forEach(b => b.addEventListener('click', () => {
+  settings.night = b.dataset.night; save(); tickClock();
+  $$('#night-seg button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.night === settings.night)));
+}));
+
+applyScale();
+tickClock();
+setInterval(tickClock, 15000);
+P.start(s => { snap = s; render(); }, { key: 'care' });
+</script>
+</body>
+</html>

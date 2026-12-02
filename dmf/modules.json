@@ -30,6 +30,10 @@
     {"module_id": "doc.architecture", "path": "docs/ARCHITECTURE.md", "kind": "doc", "mutability": "MUTABLE", "depends_on": ["code.analysis", "code.server", "web.app"]},
     {"module_id": "doc.usage", "path": "docs/USAGE.md", "kind": "doc", "mutability": "MUTABLE", "depends_on": ["code.server", "tool.manifest"]},
     {"module_id": "doc.deliverables", "path": "docs/DELIVERABLES.md", "kind": "doc", "mutability": "MUTABLE", "depends_on": ["core.plan", "doc.architecture"]},
-    {"module_id": "tool.manifest", "path": "tools/dmf_manifest.py", "kind": "tool", "mutability": "MUTABLE", "depends_on": ["dmf.modules"]}
+    {"module_id": "tool.manifest", "path": "tools/dmf_manifest.py", "kind": "tool", "mutability": "MUTABLE", "depends_on": ["dmf.modules"]},
+
+    {"module_id": "web.persona.core", "path": "web/persona-core.js", "kind": "ui", "mutability": "MUTABLE", "depends_on": ["code.server"]},
+    {"module_id": "web.care", "path": "web/care.html", "kind": "ui", "mutability": "MUTABLE", "depends_on": ["web.persona.core"]},
+    {"module_id": "web.school", "path": "web/school.html", "kind": "ui", "mutability": "MUTABLE", "depends_on": ["web.persona.core"]}
   ]
 }

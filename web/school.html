@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우리 반 공기 — 초등학교 교실</title>
+<!--
+  페르소나 2: 초등학교 교실 (DMF 모듈 web.school, MUTABLE → depends_on web.persona.core)
+  사용자: 초등학생(주 사용자, 교실 TV·전자칠판을 멀리서 봄) · 담임 선생님(설정)
+  설계 요점
+   - 글 수준 2단계: '1·2학년'은 쉬운 우리말(숨 공기, 먼지, 촉촉함)만 쓰고 숫자를 숨김,
+     '3~6학년'은 숫자 · 단위 · 한 줄 설명(이산화탄소, 초미세먼지)을 보여 줌.
+   - 공기 친구 '숨숨이' 표정으로 한눈에 결론. 색 + 표정 + 글자 3중 표시.
+   - '우리가 할 일'은 학생이 직접 누르는 미션 카드(했어요! → 별). 행동으로 이어지게.
+   - 학급에 질환(천식 · 비염 · 아토피 · 심장)이 있으면 선생님이 설정. 학생 이름은 입력 · 저장하지 않고,
+     화면에는 질환명 대신 '우리 반 건강 약속'만 나옴 (낙인 방지).
+   - 깜빡임 없음(광과민 학생 고려), 움직임 줄이기 설정 존중. 선생님 메뉴는 길게 눌러야 열림.
+   - 측정이 멈추거나 센서가 이상하면 '선생님께 알려요' (D-2). 예측은 신뢰 구간만 (D-6).
+-->
+<style>
+  :root {
+    --page: #fff8ec; --surface: #ffffff; --surface-2: #fff1d9; --text: #2a2118; --text-2: #5e5247; --line: #eadcc4;
+    --good: #18794e; --good-bg: #e2f6ea; --good-c: #43b77a;
+    --caution: #7d4b00; --caution-bg: #fff0c7; --caution-c: #f2b632;
+    --danger: #a3241f; --danger-bg: #ffe2df; --danger-c: #ef6461;
+    --unknown: #3f4b58; --unknown-bg: #e7ebef; --unknown-c: #a0a9b3;
+    --accent: #3b6fd8;
+    font-size: clamp(15px, 1.2vw, 26px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--page); color: var(--text); line-height: 1.4; min-height: 100vh; word-break: keep-all;
+    font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 4px solid var(--accent); outline-offset: 3px; }
+
+  header { display: flex; align-items: center; gap: 1rem; padding: .9rem 1.4rem; flex-wrap: wrap; }
+  .title { font-size: 2rem; font-weight: 900; margin: 0; letter-spacing: -0.02em; }
+  .clock { font-size: 1.25rem; font-weight: 700; color: var(--text-2); }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; border: 3px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--surface); }
+  .seg button { border: 0; background: none; padding: .5rem 1rem; min-height: 56px; font-weight: 800; font-size: 1.05rem; }
+  .seg button[aria-pressed="true"] { background: var(--text); color: var(--page); }
+  .pill-btn { min-height: 56px; padding: 0 1.1rem; border-radius: 18px; border: 3px solid var(--line); background: var(--surface); font-weight: 800; font-size: 1.05rem; }
+  .teacher-btn { position: relative; overflow: hidden; color: var(--text-2); }
+  .teacher-btn .fill { position: absolute; inset: 0; background: var(--accent); opacity: .25; transform: scaleX(0); transform-origin: left; }
+  .teacher-btn.holding .fill { transform: scaleX(1); transition: transform 1.5s linear; }
+  .teacher-btn span { position: relative; }
+
+  .chip { margin: 0 1.4rem; padding: .45rem 1rem; border-radius: 12px; font-size: .95rem; font-weight: 700; background: var(--surface-2); color: var(--text-2); }
+  .chip.demo { background: #2a2118; color: #fff; }
+  .chip.replay { background: #2a4aa0; color: #fff; }
+  /* 수집 기록 재생 막대 (선생님 · 발표용) */
+  .replay-bar { margin: .5rem 1.4rem 0; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .9rem; }
+  .replay-bar[hidden] { display: none; }
+  .rp-btn { min-width: 52px; min-height: 52px; border-radius: 14px; border: 3px solid var(--line); background: var(--surface); font-size: 1.1rem; }
+  .rp-range { flex: 1; min-width: 10rem; height: 2rem; accent-color: var(--accent); }
+  .rp-label { font-weight: 800; color: var(--text-2); }
+
+  main { display: grid; gap: 1.2rem; padding: 1.2rem 1.4rem 2rem; grid-template-columns: 1.1fr 1fr; grid-template-areas: "buddy todo" "promise promise" "friends friends"; }
+  @media (max-width: 880px) { main { grid-template-columns: 1fr; grid-template-areas: "buddy" "todo" "promise" "friends"; } }
+  h2 { margin: 0 0 .7rem; font-size: 1.6rem; font-weight: 900; }
+
+  /* 숨숨이 */
+  .buddy { grid-area: buddy; display: flex; align-items: center; gap: 1.2rem; padding: 1.4rem; border-radius: 32px; border: 4px solid; }
+  .buddy svg { width: 13rem; height: 11rem; flex: none; overflow: visible; }
+  .bubble { position: relative; background: var(--surface); color: var(--text); border-radius: 26px; padding: 1.1rem 1.3rem; border: 3px solid var(--line); flex: 1; }
+  .bubble::before { content: ""; position: absolute; left: -18px; top: 40%; border: 10px solid transparent; border-right: 12px solid var(--line); }
+  .bubble .who { font-size: 1rem; font-weight: 800; color: var(--text-2); }
+  .bubble .big { font-size: 3.2rem; font-weight: 900; line-height: 1.1; margin: .2rem 0; letter-spacing: -0.03em; }
+  .bubble .why { font-size: 1.35rem; font-weight: 700; }
+  @media (prefers-reduced-motion: no-preference) {
+    .buddy .float { animation: float 4s ease-in-out infinite; }
+    @keyframes float { 50% { transform: translateY(-6px); } }
+  }
+  .lv-good { background: var(--good-bg); color: var(--good); border-color: var(--good-c); }
+  .lv-caution { background: var(--caution-bg); color: var(--caution); border-color: var(--caution-c); }
+  .lv-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-c); }
+  .lv-unknown, .lv-check, .lv-stopped { background: var(--unknown-bg); color: var(--unknown); border-color: var(--unknown-c); }
+  .buddy.lv-danger { border-width: 6px; }
+
+  /* 할 일 */
+  .todo { grid-area: todo; }
+  .todo-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  .stars { font-size: 1.2rem; font-weight: 900; color: var(--caution); }
+  .missions { display: grid; grid-template-columns: repeat(2, 1fr); gap: .8rem; }
+  .mission { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; padding: 1rem 1.1rem; border-radius: 24px; border: 3px solid var(--line); background: var(--surface); text-align: left; min-height: 8.5rem; }
+  .mission .ic { font-size: 2.6rem; line-height: 1; }
+  .mission strong { font-size: 1.45rem; font-weight: 900; }
+  .mission small { font-size: 1rem; color: var(--text-2); font-weight: 700; }
+  .mission .done { margin-top: auto; font-size: .95rem; font-weight: 900; color: var(--accent); }
+  .mission.urgent { border-color: var(--danger-c); }
+  .mission.soon { border-style: dashed; }
+  .mission[aria-pressed="true"] { background: var(--good-bg); border-color: var(--good-c); }
+  .mission[aria-pressed="true"] .done { color: var(--good); }
+
+  /* 건강 약속 */
+  .promise { grid-area: promise; padding: 1.1rem 1.3rem; border-radius: 24px; background: #eef3ff; border: 3px solid #c6d5fb; }
+  .promise[hidden] { display: none; }
+  .promise h2 { font-size: 1.35rem; color: #2a4aa0; margin-bottom: .4rem; }
+  .promise ul { margin: 0; padding-left: 0; list-style: none; display: grid; gap: .35rem; }
+  .promise li { font-size: 1.25rem; font-weight: 800; }
+
+  /* 공기 친구들 */
+  .friends-wrap { grid-area: friends; }
+  .friends { display: grid; grid-template-columns: repeat(5, 1fr); gap: .9rem; }
+  @media (max-width: 1100px) { .friends { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 560px) { .friends { grid-template-columns: repeat(2, 1fr); } }
+  .friend { position: relative; border-radius: 24px; border: 3px solid; padding: 1rem; display: flex; flex-direction: column; gap: .25rem; }
+  .friend .f-ic { font-size: 2.4rem; line-height: 1; }
+  .friend .f-name { font-size: 1.15rem; font-weight: 900; color: var(--text); }
+  .friend .f-state { font-size: 1.55rem; font-weight: 900; line-height: 1.15; }
+  .friend .f-num { font-size: 1.2rem; font-weight: 800; color: var(--text); }
+  .friend .f-exp { font-size: .9rem; font-weight: 600; color: var(--text-2); }
+  .friend .f-soon { font-size: .95rem; font-weight: 800; color: var(--text); }
+  .friend .f-mark { position: absolute; top: .7rem; right: .7rem; font-size: 1.5rem; }
+  .gauge { position: relative; height: 1.1rem; border-radius: 999px; display: flex; overflow: visible; margin: .5rem 0 .3rem; }
+  .gauge i { flex: 1; height: 100%; }
+  .gauge i:first-child { border-radius: 999px 0 0 999px; } .gauge i:last-child { border-radius: 0 999px 999px 0; }
+  .gauge .z-good { background: var(--good-c); } .gauge .z-caution { background: var(--caution-c); } .gauge .z-danger { background: var(--danger-c); }
+  .gauge .pin { position: absolute; top: 50%; width: 1.7rem; height: 1.7rem; margin-left: -.85rem; transform: translateY(-50%); border-radius: 50%; background: var(--surface); border: 4px solid var(--text); }
+  .gauge.off { opacity: .35; } .gauge.off .pin { display: none; }
+
+  /* 선생님 */
+  dialog { border: 0; border-radius: 26px; padding: 0; width: min(960px, 94vw); background: var(--surface); color: var(--text); }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  .dlg { padding: 1.6rem; font-size: .9rem; }
+  .dlg h2 { font-size: 1.5rem; }
+  .dlg h3 { margin: 1.4rem 0 .5rem; font-size: 1.05rem; }
+  .close-x { float: right; min-width: 56px; min-height: 56px; border-radius: 14px; border: 2px solid var(--line); background: var(--surface-2); font-size: 1.3rem; font-weight: 900; }
+  .conds { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .6rem; }
+  .conds label { display: flex; gap: .6rem; padding: .75rem; border: 2px solid var(--line); border-radius: 14px; cursor: pointer; }
+  .conds input { width: 1.4rem; height: 1.4rem; flex: none; }
+  .conds b { display: block; }
+  .muted { color: var(--text-2); }
+  .dlg select { font: inherit; min-height: 44px; padding: .4rem; border-radius: 10px; border: 2px solid var(--line); }
+  .dlg .seg button { min-height: 44px; font-size: .95rem; }
+  .dlg table { width: 100%; border-collapse: collapse; }
+  .dlg th, .dlg td { text-align: left; padding: .45rem .4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .dlg th { color: var(--text-2); }
+  .tag { display: inline-block; padding: 0 .5rem; border-radius: 999px; font-weight: 800; border: 2px solid; }
+  .linkish { border: 2px solid var(--line); background: var(--surface-2); border-radius: 10px; min-height: 44px; padding: 0 .9rem; font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="title">🏫 우리 반 공기</h1>
+  <span class="clock" id="clock"></span>
+  <span class="spacer"></span>
+  <span class="seg" id="level-seg" role="group" aria-label="글 수준">
+    <button data-level="easy">🐣 1·2학년</button><button data-level="full">🦉 3~6학년</button>
+  </span>
+  <button class="pill-btn" id="speak-btn">🔊 들려줘요</button>
+  <button class="pill-btn teacher-btn" id="teacher-btn" aria-label="선생님 메뉴 (길게 누르기)"><span class="fill"></span><span>👩‍🏫 선생님</span></button>
+</header>
+<div class="chip" id="mode-chip">연결 중…</div>
+<div class="replay-bar" id="replay-bar" hidden></div>
+
+<main>
+  <section class="buddy lv-unknown" id="buddy" aria-live="polite">
+    <div id="buddy-svg"></div>
+    <div class="bubble">
+      <div class="who" id="buddy-who">숨숨이가 알려 줄게요</div>
+      <div class="big" id="buddy-word">잠깐만요</div>
+      <div class="why" id="buddy-why">공기를 재고 있어요.</div>
+    </div>
+  </section>
+
+  <section class="todo" aria-labelledby="todo-h">
+    <div class="todo-head"><h2 id="todo-h">우리가 할 일</h2><span class="stars" id="stars"></span></div>
+    <div class="missions" id="missions"></div>
+  </section>
+
+  <section class="promise" id="promise" hidden aria-labelledby="promise-h">
+    <h2 id="promise-h">🤝 우리 반 건강 약속</h2>
+    <ul id="promise-list"></ul>
+  </section>
+
+  <section class="friends-wrap" aria-labelledby="friends-h">
+    <h2 id="friends-h">공기 친구들</h2>
+    <div class="friends" id="friends"></div>
+  </section>
+</main>
+
+<dialog id="teacher-dlg" aria-labelledby="teacher-h">
+  <div class="dlg">
+    <button class="close-x" id="teacher-close" aria-label="닫기">✕</button>
+    <h2 id="teacher-h">선생님 메뉴</h2>
+
+    <h3>우리 반 건강 정보 <span class="muted">(해당하는 것 모두)</span></h3>
+    <div class="conds" id="conds"></div>
+    <p class="muted">학생 이름은 입력하거나 저장하지 않습니다. 학생 화면에는 질환명이 나오지 않고 '우리 반 건강 약속'만 나옵니다.
+      선택한 질환의 관심 지표가 '주의'가 되면 학급 화면에는 '위험'으로 한 단계 높여 알립니다. 경계값은 바꾸지 않습니다 (analysis.py <code>THRESHOLDS</code>).
+      관심 지표는 일반적인 생활 수칙 수준이며, 학생별 행동 요령은 보건교사 · 보호자와 정한 개별 건강 관리 계획을 따르세요.</p>
+
+    <h3>데이터</h3>
+    <div id="data-ctl"></div>
+
+    <h3>지금 판정 근거</h3>
+    <div style="overflow-x:auto"><table id="t-table"></table></div>
+    <p class="muted" id="outdoor-note"></p>
+
+    <h3>미션 별</h3>
+    <p><button class="linkish" id="reset-stars">오늘 별 다시 세기</button></p>
+  </div>
+</dialog>
+
+<script src="persona-core.js"></script>
+<script>
+'use strict';
+const P = window.PersonaCore;
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = P.esc;
+
+/* ------------------------------------------------------------ 학급 질환 프로필
+ * promise: 학생에게 보여 줄 '건강 약속' (특정 친구를 가리키지 않는 일반 문장)
+ */
+const CONDITIONS = [
+  { id: 'asthma', name: '천식', icon: '🫁', watch: { pm25: 'high', voc: 'high', temp: 'low', humi: 'low' },
+    promise: { pm25_high: '먼지는 숨쉬기를 힘들게 해요. 오늘 체육은 교실 안에서 해요.', voc_high: '냄새 나는 물건(풀 · 매직 · 스프레이)은 잠깐 쉬어요.',
+               temp_low: '찬 공기는 기침을 나게 해요. 겉옷을 입어요.', humi_low: '마른 공기는 기침을 나게 해요. 물을 마셔요.' } },
+  { id: 'rhinitis', name: '알레르기 비염', icon: '🤧', watch: { pm25: 'high', humi: 'both' },
+    promise: { pm25_high: '먼지가 코를 간지럽혀요. 창문을 닫고 공기청정기를 켜요.', humi_low: '코가 마르지 않게 물을 자주 마셔요.',
+               humi_high: '눅눅하면 집먼지진드기가 좋아해요. 환기해요.' } },
+  { id: 'atopy', name: '아토피 피부염', icon: '🧴', watch: { humi: 'low', temp: 'high' },
+    promise: { humi_low: '피부가 마르면 가려워요. 가습기를 켜요.', temp_high: '땀이 나면 피부가 가려워요. 시원하게 해요.' } },
+  { id: 'heart', name: '심장 질환', icon: '❤️', watch: { temp: 'both', co2: 'high' },
+    promise: { temp_high: '더울 때는 뛰지 말고 천천히 다녀요.', temp_low: '추울 때는 겉옷을 꼭 입어요.', co2_high: '답답한 공기는 몸을 힘들게 해요. 창문을 열어요.' } },
+];
+
+const NAME = {
+  easy: { temp: '온도', humi: '촉촉함', co2: '숨 공기', pm25: '먼지', voc: '냄새' },
+  full: { temp: '온도', humi: '습도', co2: '이산화탄소 (CO₂)', pm25: '초미세먼지 (PM2.5)', voc: '냄새 물질 (VOC)' },
+};
+const ICON = { temp: '🌡️', humi: '💧', co2: '🌬️', pm25: '😷', voc: '👃' };
+const STATE = {
+  temp: { good: '딱 좋아요', low: '추워요', high: '더워요' },
+  humi: { good: '딱 좋아요', low: '말랐어요', high: '눅눅해요' },
+  co2: { good: '상쾌해요', high: '답답해요' },
+  pm25: { good: '깨끗해요', high: '먼지가 많아요' },
+  voc: { good: '괜찮아요', high: '냄새가 나요' },
+};
+// 상태 말은 실제 측정 등급(서버 판정)을 따른다. 학급 맞춤 상향은 색 · 표정으로만 드러낸다 (과장 방지).
+const STRONG = { pm25_high: '먼지가 아주 많아요', voc_high: '냄새가 심해요' };
+const stateWord = (g, dir, strong) => strong ? (STRONG[`${g}_${dir}`] || '아주 ' + STATE[g][dir]) : STATE[g][dir];
+const SOON = { co2_high: '답답해질 것 같아요', pm25_high: '먼지가 많아질 것 같아요', temp_low: '추워질 것 같아요', temp_high: '더워질 것 같아요',
+  humi_low: '말라질 것 같아요', humi_high: '눅눅해질 것 같아요', voc_high: '냄새가 날 것 같아요' };
+const WORD = { good: '좋아요!', caution: '조심해요!', danger: '위험해요!', check: '선생님께 알려요', stopped: '측정기가 멈췄어요' };
+const MARK = { good: '😊', caution: '😐', danger: '😣', unknown: '❓' };
+const LV_TXT = { good: '좋음', caution: '주의', danger: '위험', unknown: '확인 필요' };
+
+function explain(g, th) {
+  const t = th[g];
+  return {
+    temp: `공부하기 좋은 온도는 ${t.low_caution}~${t.high_caution}℃예요.`,
+    humi: `공기 속 물기예요. ${t.low_caution}~${t.high_caution}%가 좋아요.`,
+    co2: `숨 쉴 때 나오는 기체예요. ${t.high_caution}ppm이 넘으면 졸리고 머리가 아파요.`,
+    pm25: `머리카락보다 훨씬 작아서 코에서 걸러지지 않아요.`,
+    voc: `페인트 · 풀 · 청소약에서 나오는 냄새 물질이에요.`,
+  }[g];
+}
+
+/* ------------------------------------------------------------ 설정 */
+const today = () => new Date().toISOString().slice(0, 10);
+const settings = Object.assign({ conds: [], level: 'easy' }, P.store.get('school.settings') || {});
+const save = () => P.store.set('school.settings', settings);
+// 시연 링크용: ?conds=asthma,rhinitis&level=full 은 이번 화면에만 적용 (저장하지 않음)
+(function urlOverrides() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('conds')) settings.conds = q.get('conds').split(',').filter(id => CONDITIONS.some(c => c.id === id));
+  if (['easy', 'full'].includes(q.get('level'))) settings.level = q.get('level');
+})();
+let stars = P.store.get('school.stars');
+if (!stars || stars.date !== today()) stars = { date: today(), n: 0, done: [], sig: '' };
+const saveStars = () => P.store.set('school.stars', stars);
+let snap = null, ev = null;
+
+const activeConds = () => CONDITIONS.filter(c => settings.conds.includes(c.id));
+const easy = () => settings.level === 'easy';
+
+function tickClock() {
+  const d = new Date(), h = d.getHours();
+  $('#clock').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일 · ${h < 12 ? '오전' : '오후'} ${h % 12 || 12}시 ${d.getMinutes()}분`;
+}
+
+/* ------------------------------------------------------------ 숨숨이 */
+function buddySVG(kind, worst) {
+  const k = { check: 'unknown', stopped: 'unknown' }[kind] || kind;
+  const c = `var(--${k}-c)`;
+  const eyes = kind === 'stopped'
+    ? '<path d="M70 86 h16 M114 86 h16" stroke="#2a2118" stroke-width="6" stroke-linecap="round"/>'
+    : (worst === 'co2_high'
+      ? '<path d="M68 88 q10 -8 20 0 M112 88 q10 -8 20 0" fill="none" stroke="#2a2118" stroke-width="6" stroke-linecap="round"/>'
+      : '<circle cx="78" cy="86" r="8" fill="#2a2118"/><circle cx="122" cy="86" r="8" fill="#2a2118"/><circle cx="81" cy="83" r="2.5" fill="#fff"/><circle cx="125" cy="83" r="2.5" fill="#fff"/>');
+  const mouth = {
+    good: '<path d="M80 108 Q100 128 120 108" fill="none" stroke="#2a2118" stroke-width="6" stroke-linecap="round"/>',
+    caution: '<path d="M84 114 H116" stroke="#2a2118" stroke-width="6" stroke-linecap="round"/>',
+    danger: '<path d="M82 122 Q100 104 118 122" fill="none" stroke="#2a2118" stroke-width="6" stroke-linecap="round"/>',
+    check: '<circle cx="100" cy="116" r="7" fill="none" stroke="#2a2118" stroke-width="5"/>',
+    stopped: '<path d="M88 116 H112" stroke="#2a2118" stroke-width="6" stroke-linecap="round"/>',
+  }[kind];
+  let extra = '';
+  if (worst === 'pm25_high' || worst === 'voc_high') extra += '<path d="M72 100 Q100 92 128 100 L124 128 Q100 138 76 128 Z" fill="#fff" stroke="#9aa7b4" stroke-width="3"/><path d="M72 104 L52 96 M128 104 L148 96" stroke="#9aa7b4" stroke-width="3"/>';
+  if (worst === 'temp_high') extra += '<path d="M150 58 q8 14 0 20 q-8 -6 0 -20 Z" fill="#6cc3f5"/>';
+  if (worst === 'temp_low') extra += '<path d="M58 136 Q100 152 142 136 L142 148 Q100 164 58 148 Z" fill="#e05a5a"/><rect x="118" y="146" width="12" height="24" rx="4" fill="#e05a5a"/>';
+  if (worst === 'co2_high') extra += '<text x="178" y="30" font-size="22" font-weight="900" fill="#5e5247">z z</text>';
+  if (kind === 'check' || kind === 'stopped') extra += '<text x="152" y="56" font-size="34">🔧</text>';
+  if (kind === 'good') extra += '<circle cx="64" cy="106" r="8" fill="#ff9e9e" opacity=".6"/><circle cx="136" cy="106" r="8" fill="#ff9e9e" opacity=".6"/>';
+  return `<svg viewBox="0 0 200 180" aria-hidden="true"><g class="float">
+    <path d="M44 150 Q14 150 16 120 Q18 96 44 96 Q44 52 84 46 Q106 18 138 40 Q176 40 176 82 Q196 92 188 124 Q182 150 152 150 Z" fill="${c}" stroke="#2a2118" stroke-width="5" stroke-linejoin="round"/>
+    ${eyes}${mouth}${extra}</g></svg>`;
+}
+
+/* ------------------------------------------------------------ 할 일 (미션) */
+function missionsFor(s, e) {
+  const clean = P.outdoorClean(s);
+  const E = easy();
+  const M = [];
+  const add = m => { if (!M.some(x => x.t === m.t)) M.push(m); };
+  if (e.overall === 'stopped' || e.overall === 'check') {
+    add({ ic: '🙋', t: '선생님께 알려요', s: e.overall === 'stopped' ? '공기 측정기가 멈췄어요' : '측정기가 아픈 것 같아요', urgent: true });
+  }
+  const bad = P.GROUPS.filter(g => ['caution', 'danger'].includes(e.items[g].level))
+    .sort((a, b) => P.RANK[e.items[b].level] - P.RANK[e.items[a].level]);
+  for (const g of bad) {
+    const it = e.items[g], key = `${g}_${it.dir}`, urgent = it.level === 'danger';
+    if (key === 'co2_high') {
+      if (clean === false) add({ ic: '🪟', t: '창문 조금만 열기', s: E ? '5분만 열어요' : '바깥 먼지도 많아요. 5분만 열고 공기청정기를 켜요', urgent });
+      else add({ ic: '🪟', t: '창문 열기', s: E ? '창문을 활짝 열어요' : '10분 동안 양쪽 창문을 열어 바람이 통하게 해요', urgent });
+    } else if (key === 'pm25_high') {
+      if (clean === true) add({ ic: '🪟', t: '창문 열기', s: E ? '바깥이 더 깨끗해요' : '바깥 공기가 더 깨끗해요. 먼지를 내보내요', urgent });
+      else {
+        add({ ic: '🚪', t: '창문 닫기', s: E ? '먼지가 못 들어오게 해요' : '바깥 먼지가 들어오지 않게 해요', urgent });
+        add({ ic: '🌀', t: '공기청정기 켜기', s: '선생님께 부탁해요', urgent });
+      }
+      if (clean === false) add({ ic: '🏫', t: '교실 안에서 놀기', s: E ? '오늘은 밖에 나가지 않아요' : '바깥 미세먼지가 나빠요. 운동장 대신 교실에서 놀아요' });
+      if (urgent) add({ ic: '😷', t: '마스크 쓰기', s: E ? '코와 입을 꼭 가려요' : '코와 입을 꼭 가리게 써요' });
+    } else if (key === 'voc_high') add({ ic: '🪟', t: '창문 열기', s: E ? '냄새를 내보내요' : '냄새 물질이 빠져나가게 해요', urgent });
+    else if (key === 'temp_low') add({ ic: '🧥', t: '겉옷 입기', s: E ? '따뜻하게 입어요' : '난방은 선생님께 부탁해요', urgent });
+    else if (key === 'temp_high') { add({ ic: '🥤', t: '물 마시기', s: E ? '꿀꺽꿀꺽 마셔요' : '목마르기 전에 마셔요', urgent }); add({ ic: '🌬️', t: '시원하게 하기', s: '선풍기 · 에어컨은 선생님께 부탁해요' }); }
+    else if (key === 'humi_low') { add({ ic: '🥤', t: '물 마시기', s: E ? '꿀꺽꿀꺽 마셔요' : '코와 목이 마르지 않게 해요', urgent }); add({ ic: '💧', t: '가습기 켜기', s: '선생님께 부탁해요' }); }
+    else if (key === 'humi_high') add({ ic: '🌬️', t: '제습기 켜기', s: E ? '눅눅한 공기를 없애요' : '눅눅하면 곰팡이가 생겨요', urgent });
+  }
+  for (const g of P.GROUPS) {
+    const so = e.items[g].soon;
+    if (!so || !(so.watched || g === 'co2')) continue;
+    add({ ic: '⏰', t: g === 'co2' ? '쉬는 시간에 창문 열기' : '미리 준비하기',
+          s: E ? `조금 있으면 ${SOON[`${g}_${so.dir}`]}` : `약 ${so.minutes}분 뒤 ${SOON[`${g}_${so.dir}`]}`, soon: true });
+  }
+  if (!M.length) {
+    add({ ic: '📚', t: '즐겁게 공부해요', s: E ? '공기가 좋아요' : '모든 공기 친구가 알맞아요' });
+    add({ ic: '🥤', t: '물 마시기', s: '쉬는 시간마다 조금씩' });
+  }
+  return M.slice(0, 4);
+}
+
+/* ------------------------------------------------------------ 게이지 */
+function gaugeHTML(g, th, value, off) {
+  const t = th[g];
+  const two = t.low_caution !== undefined;
+  const zones = two ? ['danger', 'caution', 'good', 'caution', 'danger'] : ['good', 'caution', 'danger'];
+  const edges = two ? [t.low_danger, t.low_caution, t.high_caution, t.high_danger] : [t.high_caution, t.high_danger];
+  let pos = null;
+  if (!off && value !== null && value !== undefined) {
+    // 각 구간을 같은 폭으로 그리고, 구간 안에서는 값 비례. 바깥쪽 구간 폭은 이웃 구간 폭과 같게 둔다.
+    const lo = two ? edges[0] - (edges[1] - edges[0]) : 0;
+    const hi = edges[edges.length - 1] + (edges[edges.length - 1] - edges[edges.length - 2]);
+    const pts = [lo, ...edges, hi];
+    const v = Math.min(Math.max(value, lo), hi);
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (v <= pts[i + 1] || i === pts.length - 2) { pos = ((i + (v - pts[i]) / (pts[i + 1] - pts[i] || 1)) / zones.length) * 100; break; }
+    }
+  }
+  return `<div class="gauge${off ? ' off' : ''}" aria-hidden="true">${zones.map(z => `<i class="z-${z}"></i>`).join('')}${pos === null ? '' : `<span class="pin" style="left:${pos.toFixed(1)}%"></span>`}</div>`;
+}
+
+/* ------------------------------------------------------------ 그리기 */
+function render() {
+  if (!snap) return;
+  renderChip();
+  P.renderReplayBar($('#replay-bar'), snap);
+  $$('#level-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.level === settings.level)));
+  if (snap.empty) {
+    $('#buddy-word').textContent = '잠깐만요';
+    $('#buddy-why').textContent = snap.mode === 'replay' ? '지난 기록을 가져오고 있어요.' : '아직 잰 공기가 없어요.';
+    return;
+  }
+  ev = P.evaluate(snap, activeConds());
+  const o = ev.overall, E = easy();
+
+  const bad = P.GROUPS.filter(g => ['caution', 'danger'].includes(ev.items[g].level))
+    .sort((a, b) => P.RANK[ev.items[b].level] - P.RANK[ev.items[a].level]);
+  const worstKey = bad.length ? `${bad[0]}_${ev.items[bad[0]].dir}` : null;
+
+  $('#buddy').className = `buddy lv-${o}`;
+  $('#buddy-svg').innerHTML = buddySVG(o, worstKey);
+  $('#buddy-word').textContent = WORD[o];
+  $('#buddy-who').textContent = snap.mode === 'replay' ? `숨숨이의 지난 기록 · ${P.fmtStamp(snap.time)}` : '숨숨이가 알려 줄게요';
+  let why;
+  if (o === 'good') why = E ? '신나게 공부해요!' : '공기 친구들이 모두 알맞아요.';
+  else if (o === 'stopped') why = snap.gap ? '이때는 잰 공기가 없어요.'
+    : (E ? '지금 공기를 알 수 없어요.' : `공기 측정기가 ${P.fmtAge(snap.ageSec)} 동안 멈춰 있어요.`);
+  else if (o === 'check') why = E ? '측정기가 아픈 것 같아요.' : '측정기 하나가 제대로 재지 못하고 있어요.';
+  else why = bad.slice(0, 2).map(g => `${NAME[settings.level][g].split(' (')[0]}: ${STATE[g][ev.items[g].dir]}`).join(' · ');
+  $('#buddy-why').textContent = why;
+
+  // 미션
+  const ms = missionsFor(snap, ev);
+  const sig = ms.map(m => m.t).join('|');
+  if (sig !== stars.sig) { stars.sig = sig; stars.done = []; saveStars(); }
+  $('#missions').innerHTML = ms.map(m => {
+    const on = stars.done.includes(m.t);
+    return `<button class="mission${m.urgent ? ' urgent' : ''}${m.soon ? ' soon' : ''}" aria-pressed="${on}" data-t="${esc(m.t)}">
+      <span class="ic" aria-hidden="true">${m.ic}</span><strong>${esc(m.t)}</strong>${m.s ? `<small>${esc(m.s)}</small>` : ''}
+      <span class="done">${on ? '✅ 했어요!' : '👆 하고 나서 눌러요'}</span></button>`;
+  }).join('');
+  $$('#missions .mission').forEach(b => b.addEventListener('click', () => {
+    const t = b.dataset.t;
+    if (stars.done.includes(t)) { stars.done = stars.done.filter(x => x !== t); stars.n = Math.max(0, stars.n - 1); }
+    else { stars.done.push(t); stars.n += 1; }
+    saveStars(); render();
+  }));
+  $('#stars').textContent = `오늘 모은 별 ⭐ ${stars.n}`;
+
+  // 건강 약속 (관심 지표가 해당 방향으로 벗어났을 때만, 질환명 없이)
+  const prom = [];
+  for (const g of P.GROUPS) {
+    const it = ev.items[g];
+    if (!it.focus) continue;
+    for (const c of activeConds()) {
+      const p = c.promise?.[`${g}_${it.dir}`];
+      if (p && it.by.includes(c.id) && !prom.includes(p)) prom.push(p);
+    }
+  }
+  $('#promise').hidden = !prom.length;
+  $('#promise-list').innerHTML = prom.map(p => `<li>💙 ${esc(p)}</li>`).join('');
+
+  // 공기 친구들
+  $('#friends').innerHTML = P.GROUPS.map(g => {
+    const it = ev.items[g], x = snap.m[g], lv = it.level;
+    const st = lv === 'unknown' ? (it.reason === 'stopped' ? '모르겠어요' : '측정기 점검')
+      : (it.dir ? stateWord(g, it.dir, it.base === 'danger') : STATE[g].good);
+    const num = !E && lv !== 'unknown' ? `<div class="f-num">${P.fmt(g, x.value)}</div>` : '';
+    const exp = !E ? `<div class="f-exp">${esc(explain(g, snap.th))}</div>` : '';
+    const so = it.soon && (it.soon.watched || g === 'co2')
+      ? `<div class="f-soon">⏰ ${E ? '곧' : `약 ${it.soon.minutes}분 뒤`} ${SOON[`${g}_${it.soon.dir}`]}</div>` : '';
+    return `<article class="friend lv-${lv}" aria-label="${NAME[settings.level][g]}: ${st}">
+      <span class="f-mark" aria-hidden="true">${MARK[lv]}</span>
+      <div class="f-ic" aria-hidden="true">${ICON[g]}</div>
+      <div class="f-name">${esc(NAME[settings.level][g])}</div>
+      <div class="f-state">${st}</div>${num}
+      ${gaugeHTML(g, snap.th, x.value, lv === 'unknown')}${so}${exp}
+    </article>`;
+  }).join('');
+
+  if ($('#teacher-dlg').open) renderTeacherTable();
+}
+
+function renderChip() {
+  const c = $('#mode-chip');
+  if (snap.mode === 'demo') {
+    c.className = 'chip demo';
+    c.textContent = `연습 화면 · ${P.SCENARIOS[snap.scenario].label} — 진짜로 잰 공기가 아니에요`;
+  } else if (snap.mode === 'replay') {
+    c.className = 'chip replay';
+    c.textContent = snap.empty ? '지난 기록 가져오는 중…'
+      : snap.gap ? `지난 기록 다시 보기 · 측정기가 쉬었던 때 (${snap.gap.desc.replace('데이터 수신 공백 ', '')}) — 잰 공기가 없어요`
+      : `지난 기록 다시 보기 · ${P.fmtStamp(snap.time)}에 잰 공기 — 지금 공기가 아니에요`;
+  } else if (snap.empty) { c.className = 'chip'; c.textContent = '측정 기록 없음'; }
+  else {
+    c.className = 'chip';
+    c.textContent = snap.stale
+      ? `측정 멈춤 · 마지막 ${P.fmtStamp(snap.time)} (${P.fmtAge(snap.ageSec)} 전) — 지난 기록은 선생님 메뉴 › 수집 기록`
+      : `● 지금 재는 중 · ${P.fmtStamp(snap.time)}`;
+  }
+}
+
+/* ------------------------------------------------------------ 선생님 메뉴 */
+function openTeacher() {
+  renderConds();
+  P.renderDataControls($('#data-ctl'), { liveLabel: '실시간 센서', demoLabel: '가상 연습' });
+  renderTeacherTable();
+  $('#teacher-dlg').showModal();
+}
+function renderConds() {
+  $('#conds').innerHTML = CONDITIONS.map(c => `<label><input type="checkbox" value="${c.id}" ${settings.conds.includes(c.id) ? 'checked' : ''}>
+    <span><b>${c.icon} ${esc(c.name)}</b><span class="muted">관심: ${Object.entries(c.watch).map(([g, d]) => `${NAME.full[g].split(' (')[0]}${{ low: '↓', high: '↑', both: '↕' }[d]}`).join(' · ')}</span></span></label>`).join('');
+  $$('#conds input').forEach(i => i.addEventListener('change', () => { settings.conds = $$('#conds input:checked').map(x => x.value); save(); render(); }));
+}
+function renderTeacherTable() {
+  if (!snap || snap.empty || !ev) { $('#t-table').innerHTML = ''; $('#outdoor-note').textContent = ''; return; }
+  const cn = id => CONDITIONS.find(c => c.id === id).name;
+  const tag = lv => `<span class="tag lv-${lv || 'unknown'}">${LV_TXT[lv] || '–'}</span>`;
+  $('#t-table').innerHTML = `<thead><tr><th>지표</th><th>값</th><th>서버 판정</th><th>학급 화면</th><th>근거</th></tr></thead><tbody>${
+    P.GROUPS.map(g => {
+      const it = ev.items[g], x = snap.m[g], why = [];
+      if (it.reason === 'stopped') why.push(snap.gap ? snap.gap.desc : `수신 중단 (${P.fmtAge(snap.ageSec)})`);
+      if (x.issue) why.push(`센서 이상: ${x.issue.desc}`);
+      if (it.escalated) why.push(`주의 → 위험 상향 (${it.by.map(cn).join(', ')})`);
+      else if (it.focus) why.push(`관심 지표 (${it.by.map(cn).join(', ')})`);
+      if (it.soon) why.push(`약 ${it.soon.minutes}분 뒤 기준 도달 예상`);
+      return `<tr><td>${esc(NAME.full[g])}</td><td>${P.fmt(g, x.value)}</td><td>${tag(x.level)}</td><td>${tag(it.level)}</td><td>${esc(why.join(' · ')) || '–'}</td></tr>`;
+    }).join('')}</tbody>`;
+  const o = snap.outdoor;
+  $('#outdoor-note').textContent = o && o.pm25 !== null
+    ? `바깥 미세먼지 ${Math.round(o.pm25)}㎍/㎥ (${o.source}) — ${P.outdoorClean(snap) ? '창문 환기 · 바깥 활동 가능' : '창문 환기는 짧게, 바깥 활동 자제'}`
+    : '바깥 공기 정보를 불러오지 못했습니다. 창문 · 바깥 활동 판단은 실내 기준만으로 안내합니다.';
+}
+
+// 길게 눌러야 열림 (학생이 실수로 여는 것 방지)
+(function holdToOpen() {
+  const b = $('#teacher-btn');
+  let timer = null;
+  const start = e => { e.preventDefault(); b.classList.add('holding'); timer = setTimeout(() => { stop(); openTeacher(); }, 1500); };
+  const stop = () => { b.classList.remove('holding'); clearTimeout(timer); };
+  b.addEventListener('pointerdown', start);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, stop));
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat) start(e); } });
+  b.addEventListener('keyup', stop);
+})();
+
+/* ------------------------------------------------------------ 소리 */
+function speechText() {
+  if (!snap || snap.empty || !ev) return '아직 잰 공기가 없어요.';
+  const ms = missionsFor(snap, ev);
+  const prom = $$('#promise-list li').map(li => li.textContent.replace('💙', '').trim());
+  const when = snap.mode === 'replay' ? `지난 기록이에요. ${P.fmtStamp(snap.time)}에` : '지금';
+  return `숨숨이가 알려 줄게요. ${when} 우리 반 공기는, ${WORD[ev.overall].replace('!', '')}. ${$('#buddy-why').textContent.replace(/ · /g, ', ').replace(/:/g, '')}. ` +
+    `우리가 할 일. ${ms.map(m => m.t).join('. ')}.` + (prom.length ? ` 건강 약속. ${prom.join(' ')}` : '');
+}
+
+$('#speak-btn').addEventListener('click', () => { if (!P.speak(speechText(), 0.95)) alert('이 기기에서는 소리로 읽기를 쓸 수 없어요.'); });
+$$('#level-seg button').forEach(b => b.addEventListener('click', () => { settings.level = b.dataset.level; save(); render(); }));
+$('#teacher-close').addEventListener('click', () => $('#teacher-dlg').close());
+$('#reset-stars').addEventListener('click', () => { stars = { date: today(), n: 0, done: [], sig: '' }; saveStars(); render(); });
+
+tickClock();
+setInterval(tickClock, 15000);
+P.start(s => { snap = s; render(); }, { key: 'school' });
+</script>
+</body>
+</html>
